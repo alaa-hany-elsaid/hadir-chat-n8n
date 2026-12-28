@@ -59,6 +59,7 @@ jobs:
           name: package
           path: n8n-nodes-hadir-chat-*.tgz
           if-no-files-found: error
+          retention-days: 3
 
   publish:
     name: Publish to npm
