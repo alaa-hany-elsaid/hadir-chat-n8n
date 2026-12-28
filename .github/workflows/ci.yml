@@ -24,7 +24,12 @@ jobs:
           node-version: 'lts/*'
 
       - name: Install dependencies
-        run: 'npm install --no-audit --no-fund'
+        run: 'npm ci'
+
+      # The n8n node CLI at an exact version, kept out of package-lock.json (its own
+      # dependencies are not part of the build).
+      - name: Install the n8n node CLI (pinned)
+        run: 'npm install --no-save @n8n/node-cli@1.7.4'
 
       - name: Run lint
         run: 'npm run lint'
