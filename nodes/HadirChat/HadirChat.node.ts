@@ -1,0 +1,162 @@
+import type { IDataObject, IExecuteFunctions, IHttpRequestMethods, INodeExecutionData, INodeType, INodeTypeDescription } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, UserError } from 'n8n-workflow';
+import { randomUUID } from 'crypto';
+import { HADIR_BASE } from './sign';
+
+/** Hadir Chat actions on the messaging scope. Payments and transfer messages are not offered. */
+export class HadirChat implements INodeType {
+	description: INodeTypeDescription = {
+		displayName: 'Hadir Chat',
+		name: 'hadirChat',
+		icon: { light: 'file:hadirchat.svg', dark: 'file:hadirchat.dark.svg' },
+		group: ['transform'],
+		version: 1,
+		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
+		description: 'Send WhatsApp messages and manage contacts, conversations, deals and tasks in Hadir Chat',
+		defaults: { name: 'Hadir Chat' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		usableAsTool: true,
+		credentials: [{ name: 'hadirChatApi', required: true }],
+		properties: [
+			{
+				displayName: 'Resource', name: 'resource', type: 'options', noDataExpression: true, default: 'message',
+				options: [
+					{ name: 'Contact', value: 'contact' },
+					{ name: 'Conversation', value: 'conversation' },
+					{ name: 'Deal', value: 'deal' },
+					{ name: 'Message', value: 'message' },
+					{ name: 'Task', value: 'task' },
+				],
+			},
+			{
+				displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true, default: 'sendMessage',
+				displayOptions: { show: { resource: ['message'] } },
+				options: [{ name: 'Send', value: 'sendMessage', action: 'Send a message or a whats app template' }],
+			},
+			{
+				displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true, default: 'upsertContact',
+				displayOptions: { show: { resource: ['contact'] } },
+				options: [
+					{ name: 'Create or Update', value: 'upsertContact', action: 'Create or update a contact' },
+					{ name: 'Find', value: 'findContacts', action: 'Find contacts by exact phone or email' },
+				],
+			},
+			{
+				displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true, default: 'labels',
+				displayOptions: { show: { resource: ['conversation'] } },
+				options: [
+					{ name: 'Add or Remove Labels', value: 'labels', action: 'Add or remove conversation labels' },
+					{ name: 'Assign', value: 'assign', action: 'Assign a conversation' },
+				],
+			},
+			{
+				displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true, default: 'createDeal',
+				displayOptions: { show: { resource: ['deal'] } },
+				options: [{ name: 'Create', value: 'createDeal', action: 'Create a deal' }],
+			},
+			{
+				displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true, default: 'createTask',
+				displayOptions: { show: { resource: ['task'] } },
+				options: [{ name: 'Create', value: 'createTask', action: 'Create a task' }],
+			},
+			// Send message
+			{ displayName: 'Conversation Number', name: 'conversationId', type: 'number', default: 0, displayOptions: { show: { operation: ['sendMessage', 'labels', 'assign'] } }, description: 'The conversation\'s number in Hadir Chat. For a WhatsApp number instead, use Inbox ID and To.' },
+			{ displayName: 'Inbox ID', name: 'inboxId', type: 'number', default: 0, displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'To (E.164 Phone)', name: 'to', type: 'string', default: '', placeholder: '+9665…', displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'Text', name: 'text', type: 'string', typeOptions: { rows: 3 }, default: '', displayOptions: { show: { operation: ['sendMessage'] } }, description: 'Free text is sent only while the conversation\'s reply window is open; otherwise send a template' },
+			{ displayName: 'Template Name', name: 'templateName', type: 'string', default: '', displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'Template Language', name: 'templateLanguage', type: 'string', default: 'ar', displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'Template Parameters (JSON)', name: 'templateParams', type: 'json', default: '{}', displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'Fallback to Another Channel', name: 'fallback', type: 'boolean', default: false, displayOptions: { show: { operation: ['sendMessage'] } }, description: 'Whether a failed WhatsApp message goes once on the next channel the merchant chose (when the workspace\'s message fallback is on)' },
+			// Contact
+			{ displayName: 'Name', name: 'name', type: 'string', default: '', displayOptions: { show: { operation: ['upsertContact'] } } },
+			{ displayName: 'Phone (E.164)', name: 'phone', type: 'string', default: '', displayOptions: { show: { operation: ['upsertContact', 'findContacts'] } } },
+			{ displayName: 'Email', name: 'email', type: 'string', placeholder: 'name@email.com', default: '', displayOptions: { show: { operation: ['upsertContact', 'findContacts'] } } },
+			{ displayName: 'Your ID for the Contact', name: 'identifier', type: 'string', default: '', displayOptions: { show: { operation: ['upsertContact'] } } },
+			// Labels
+			{ displayName: 'Add Labels', name: 'addLabels', type: 'string', default: '', description: 'Comma-separated label names that exist in the workspace', displayOptions: { show: { operation: ['labels'] } } },
+			{ displayName: 'Remove Labels', name: 'removeLabels', type: 'string', default: '', displayOptions: { show: { operation: ['labels'] } } },
+			// Assign
+			{ displayName: 'Agent ID', name: 'assigneeId', type: 'number', default: 0, description: '0 unassigns', displayOptions: { show: { operation: ['assign'] } } },
+			{ displayName: 'Team ID', name: 'teamId', type: 'number', default: 0, description: '0 leaves no team', displayOptions: { show: { operation: ['assign'] } } },
+			// Deal and task
+			{ displayName: 'Title', name: 'title', type: 'string', default: '', required: true, displayOptions: { show: { operation: ['createDeal', 'createTask'] } } },
+			{ displayName: 'Contact ID', name: 'contactId', type: 'number', default: 0, displayOptions: { show: { operation: ['createDeal', 'createTask'] } } },
+			{ displayName: 'Value (Minor Units)', name: 'valueMinor', type: 'number', default: 0, description: 'In the currency\'s minor unit (halalas, piasters)', displayOptions: { show: { operation: ['createDeal'] } } },
+			{ displayName: 'Currency', name: 'currency', type: 'string', default: '', placeholder: 'SAR', displayOptions: { show: { operation: ['createDeal'] } } },
+			{ displayName: 'Due At', name: 'dueAt', type: 'dateTime', default: '', displayOptions: { show: { operation: ['createTask'] } } },
+			{ displayName: 'Note', name: 'note', type: 'string', default: '', displayOptions: { show: { operation: ['createTask'] } } },
+		],
+	};
+
+	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+		const items = this.getInputData();
+		const out: INodeExecutionData[] = [];
+
+		for (let i = 0; i < items.length; i++) {
+			const operation = this.getNodeParameter('operation', i) as string;
+			const [method, url, body] = buildRequest(operation, (name, fallback) => this.getNodeParameter(name, i, fallback));
+			try {
+				const raw = await this.helpers.httpRequestWithAuthentication.call(this, 'hadirChatApi', {
+					method, url, baseURL: HADIR_BASE,
+					body, headers: method === 'GET' ? {} : { 'Idempotency-Key': `n8n-${randomUUID()}` },
+				});
+				out.push({ json: typeof raw === 'string' && raw !== '' ? JSON.parse(raw) : (raw as IDataObject ?? {}), pairedItem: { item: i } });
+			} catch (error) {
+				if (this.continueOnFail()) {
+					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+					continue;
+				}
+				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
+			}
+		}
+
+		return [out];
+	}
+}
+
+type Param = (name: string, fallback?: unknown) => unknown;
+const clean = (o: IDataObject): IDataObject => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== 0 && v !== undefined && v !== null));
+const list = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+/** method, path (relative to the base URL) and body for one operation. Exported for the tests. */
+export function buildRequest(operation: string, p: Param): [IHttpRequestMethods, string, IDataObject | undefined] {
+	switch (operation) {
+		case 'sendMessage': {
+			const templateName = String(p('templateName', ''));
+			const params = p('templateParams', '{}');
+			const body = clean({
+				conversation_id: Number(p('conversationId', 0)), inbox_id: Number(p('inboxId', 0)), to: String(p('to', '')),
+				text: templateName ? '' : String(p('text', '')),
+			});
+			if (templateName) {
+				body.template = { name: templateName, language: String(p('templateLanguage', 'ar')), processed_params: typeof params === 'string' ? JSON.parse(params || '{}') : params } as IDataObject;
+			}
+			if (p('fallback', false) === true) body.fallback = true;
+			return ['POST', '/messaging/messages', body];
+		}
+		case 'upsertContact':
+			return ['POST', '/messaging/contacts', clean({ name: String(p('name', '')), phone: String(p('phone', '')), email: String(p('email', '')), identifier: String(p('identifier', '')) })];
+		case 'findContacts': {
+			// Exact match only (API 1.3.0); the query is part of the signed path.
+			const q = new URLSearchParams();
+			if (p('phone', '')) q.set('phone', String(p('phone', '')));
+			if (p('email', '')) q.set('email', String(p('email', '')));
+			return ['GET', `/messaging/contacts?${q.toString()}`, undefined];
+		}
+		case 'labels':
+			return ['POST', `/messaging/conversations/${Number(p('conversationId', 0))}/labels`, { add: list(p('addLabels', '')), remove: list(p('removeLabels', '')) }];
+		case 'assign': {
+			const assignee = Number(p('assigneeId', 0));
+			const team = Number(p('teamId', 0));
+			return ['POST', `/messaging/conversations/${Number(p('conversationId', 0))}/assignment`, { assignee_id: assignee || null, team_id: team || null }];
+		}
+		case 'createDeal':
+			return ['POST', '/messaging/deals', clean({ title: String(p('title', '')), contact_id: Number(p('contactId', 0)), value_minor: Number(p('valueMinor', 0)), currency: String(p('currency', '')) })];
+		case 'createTask':
+			return ['POST', '/messaging/tasks', clean({ title: String(p('title', '')), contact_id: Number(p('contactId', 0)), due_at: String(p('dueAt', '')), note: String(p('note', '')) })];
+		default:
+			throw new UserError(`Unknown operation ${operation}`);
+	}
+}
