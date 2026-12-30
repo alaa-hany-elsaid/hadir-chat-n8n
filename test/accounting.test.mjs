@@ -9,7 +9,11 @@ test('reads go to /accounting with the system\'s own ids encoded', () => {
   assert.deepEqual(buildAccountingRequest('listConnections', params({})), ['GET', '/accounting/connections', undefined]);
   assert.deepEqual(buildAccountingRequest('findAccountingCustomers', params({ connectionId: 7, findBy: 'phone', findValue: '+966500000009' })),
     ['GET', '/accounting/connections/7/customers?phone=%2B966500000009', undefined]);
-  assert.equal(buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: 'INV/2026/00013' }))[1], '/accounting/connections/7/invoices/INV%2F2026%2F00013');
+  assert.equal(buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: 'ACC-SINV-2026-00013' }))[1], '/accounting/connections/7/invoices/ACC-SINV-2026-00013');
+  // The engine's invalid_id rule, before any call: no / \\ ? # %, no control characters, at most 140.
+  for (const bad of ['INV/2026/00013', 'a?b', '50%', 'a#b', 'a\\b', 'a\nb', 'x'.repeat(141), '']) {
+    assert.throws(() => buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: bad })), /not one this accounting system uses/);
+  }
   assert.equal(buildAccountingRequest('listInvoices', params({ connectionId: 7, customerId: '66', filters: { status: 'overdue', page: 2 } }))[1],
     '/accounting/connections/7/customers/66/invoices?status=overdue&page=2');
   assert.equal(buildAccountingRequest('listPayments', params({ connectionId: 7, customerId: '66', filters: {} }))[1], '/accounting/connections/7/customers/66/payments');
@@ -17,9 +21,9 @@ test('reads go to /accounting with the system\'s own ids encoded', () => {
 
 test('a payment needs its own idempotency key and sends minor units in the invoice currency', () => {
   assert.throws(() => buildAccountingRequest('recordPayment', params({ connectionId: 7, invoiceId: '1', amountMinor: 100, currency: 'sar' })), /Idempotency Key/);
-  const [method, url, body] = buildAccountingRequest('recordPayment', params({ connectionId: 7, invoiceId: 'INV/1', amountMinor: 35000, currency: 'sar', idempotencyKey: 'bank-FT1', additionalFields: { reference: 'FT1' } }));
+  const [method, url, body] = buildAccountingRequest('recordPayment', params({ connectionId: 7, invoiceId: '881', amountMinor: 35000, currency: 'sar', idempotencyKey: 'bank-FT1', additionalFields: { reference: 'FT1' } }));
   assert.equal(method, 'POST');
-  assert.equal(url, '/accounting/connections/7/invoices/INV%2F1/payments');
+  assert.equal(url, '/accounting/connections/7/invoices/881/payments');
   assert.deepEqual(body, { amount_minor: 35000, currency: 'SAR', reference: 'FT1' });
 });
 
@@ -43,4 +47,15 @@ test('the trigger reads the feed to its end and resumes after the last event, ne
   assert.equal(again.after, 3);
   assert.ok(ACCOUNTING_EVENTS.some((e) => e.value === 'credit_note.created'));
   assert.ok(['einvoice.accepted', 'einvoice.rejected'].every((n) => ACCOUNTING_EVENTS.some((e) => e.value === n)));
+});
+
+test('refusals name their reason; a reused key with another payment says so', () => {
+  assert.match(plainAccountingError({ description: '{"error":{"code":"payment_refused","details":{"reason":"invalid_amount"}}}' }), /Reason: invalid_amount\./);
+  assert.match(plainAccountingError({ message: 'idempotency_mismatch' }), /already used for a different payment/);
+  assert.match(plainAccountingError({ message: 'invalid_id' }), /digits; ERPNext uses the document name/);
+});
+
+test('a payment that does not close the invoice names the open amount', () => {
+  const m = plainAccountingError({ description: '{"error":{"code":"payment_refused","details":{"reason":"must_close_invoice","amount_due":{"minor":7112,"currency":"USD","amount":"71.12"}}}}' });
+  assert.match(m, /pay the open amount 71\.12 USD/);
 });

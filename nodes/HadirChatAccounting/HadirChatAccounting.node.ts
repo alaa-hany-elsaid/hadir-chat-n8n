@@ -76,7 +76,7 @@ export class HadirChatAccounting implements INodeType {
 				],
 			},
 			{ displayName: 'Recording a payment works for Odoo and ERPNext only, for now. Daftra, Qoyod and Zoho Books are read-only.', name: 'writeNotice', type: 'notice', default: '', displayOptions: ON('recordPayment') },
-			{ displayName: 'Amount (Minor Units)', name: 'amountMinor', type: 'number', default: 0, required: true, description: 'In the currency\'s smallest unit (halalas, fils, cents); at most what is still due', displayOptions: ON('recordPayment') },
+			{ displayName: 'Amount (Minor Units)', name: 'amountMinor', type: 'number', default: 0, required: true, description: 'In the currency\'s smallest unit (halalas, fils, cents): the invoice\'s open amount, as a payment closes the invoice (partial payments are not offered yet)', displayOptions: ON('recordPayment') },
 			{ displayName: 'Currency', name: 'currency', type: 'string', default: '', required: true, placeholder: 'SAR', description: 'The invoice\'s currency', displayOptions: ON('recordPayment') },
 			{ displayName: 'Idempotency Key', name: 'idempotencyKey', type: 'string', default: '', required: true, description: 'Your own ID for this payment (for example the bank reference). Use the same one on a retry: a payment is never booked twice.', displayOptions: ON('recordPayment') },
 			{
@@ -118,6 +118,19 @@ export class HadirChatAccounting implements INodeType {
 
 type Param = (name: string, fallback?: unknown) => unknown;
 const enc = (v: unknown): string => encodeURIComponent(String(v ?? ''));
+
+/**
+ * The engine's own id rule (invalid_id), checked before any call: digits for Odoo, Zoho Books, Qoyod and Daftra, an
+ * ERPNext document name otherwise; here the union, as a node does not know the system. Exported for the tests.
+ */
+export function validAccountingId(v: unknown): boolean {
+	const s = String(v ?? '').trim();
+	return s.length > 0 && s.length <= 140 && !/[/\\?#%]/.test(s) && ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+}
+const id = (field: string, v: unknown): string => {
+	if (!validAccountingId(v)) throw new UserError(`${field}: that ID is not one this accounting system uses. Odoo, Zoho Books, Qoyod and Daftra IDs are digits; ERPNext uses the document name.`);
+	return enc(String(v).trim());
+};
 const qs = (o: Record<string, unknown>): string => {
 	const q = new URLSearchParams();
 	for (const [k, v] of Object.entries(o)) if (v !== '' && v !== undefined && v !== null && v !== 0) q.set(k, String(v));
@@ -134,24 +147,24 @@ export function buildAccountingRequest(operation: string, p: Param): [IHttpReque
 		case 'findAccountingCustomers':
 			return ['GET', `${conn}/customers${qs({ [String(p('findBy', 'phone'))]: String(p('findValue', '')) })}`, undefined];
 		case 'getBalance':
-			return ['GET', `${conn}/customers/${enc(p('customerId', ''))}/balance`, undefined];
+			return ['GET', `${conn}/customers/${id('Customer ID', p('customerId', ''))}/balance`, undefined];
 		case 'listInvoices': {
 			const f = (p('filters', {}) ?? {}) as IDataObject;
-			return ['GET', `${conn}/customers/${enc(p('customerId', ''))}/invoices${qs({ status: f.status, since: f.since, page: Number(f.page ?? 1) > 1 ? f.page : '' })}`, undefined];
+			return ['GET', `${conn}/customers/${id('Customer ID', p('customerId', ''))}/invoices${qs({ status: f.status, since: f.since, page: Number(f.page ?? 1) > 1 ? f.page : '' })}`, undefined];
 		}
 		case 'listPayments': {
 			const f = (p('filters', {}) ?? {}) as IDataObject;
-			return ['GET', `${conn}/customers/${enc(p('customerId', ''))}/payments${qs({ since: f.since })}`, undefined];
+			return ['GET', `${conn}/customers/${id('Customer ID', p('customerId', ''))}/payments${qs({ since: f.since })}`, undefined];
 		}
 		case 'getInvoice':
-			return ['GET', `${conn}/invoices/${enc(p('invoiceId', ''))}`, undefined];
+			return ['GET', `${conn}/invoices/${id('Invoice ID', p('invoiceId', ''))}`, undefined];
 		case 'recordPayment': {
 			if (!String(p('idempotencyKey', ''))) throw new UserError('Record Payment needs an Idempotency Key: your own ID for this payment, reused on a retry.');
 			const extra = (p('additionalFields', {}) ?? {}) as IDataObject;
 			const body: IDataObject = { amount_minor: Number(p('amountMinor', 0)), currency: String(p('currency', '')).toUpperCase() };
 			if (extra.paymentDate) body.payment_date = String(extra.paymentDate);
 			if (extra.reference) body.reference = String(extra.reference);
-			return ['POST', `${conn}/invoices/${enc(p('invoiceId', ''))}/payments`, body];
+			return ['POST', `${conn}/invoices/${id('Invoice ID', p('invoiceId', ''))}/payments`, body];
 		}
 		default:
 			throw new UserError(`Unknown operation ${operation}`);
@@ -163,7 +176,15 @@ export function plainAccountingError(error: unknown): string | undefined {
 	const e = error as { cause?: unknown; description?: unknown; message?: unknown } | undefined;
 	const text = `${JSON.stringify(e?.cause ?? '')} ${String(e?.description ?? '')} ${String(e?.message ?? '')}`;
 	if (text.includes('write_not_supported')) return 'Recording a payment works for Odoo and ERPNext only, for now. Daftra, Qoyod and Zoho Books are read-only.';
-	if (text.includes('payment_refused')) return 'The accounting system refused the payment; nothing was written. details.reason says why (for example invalid_amount or period_closed).';
+	const reason = /"reason"\s*:\s*"([a-z_]{1,40})"/.exec(text)?.[1];
+	if (text.includes('must_close_invoice')) {
+		const due = /"amount_due"\s*:\s*\{[^}]*"amount"\s*:\s*"([0-9.]+)"[^}]*\}/.exec(text)?.[1];
+		const cur = /"amount_due"\s*:\s*\{[^}]*"currency"\s*:\s*"([A-Z]{3})"/.exec(text)?.[1];
+		return `A payment must close the invoice: pay the open amount${due ? ` ${due}${cur ? ` ${cur}` : ''}` : ''}. Partial payments are not offered yet; nothing was written.`;
+	}
+	if (text.includes('payment_refused')) return `The accounting system refused the payment; nothing was written.${reason ? ` Reason: ${reason}.` : ''}`;
+	if (text.includes('idempotency_mismatch')) return 'This Idempotency Key was already used for a different payment. Use a new key for a new payment, and the same key only to retry the same one.';
+	if (text.includes('invalid_id')) return 'That ID is not one this accounting system uses. Odoo, Zoho Books, Qoyod and Daftra IDs are digits; ERPNext uses the document name.';
 	if (text.includes('system_unavailable')) return 'The accounting system did not answer in time; the payment may have been written. Retry with the same Idempotency Key.';
 	if (text.includes('idempotency_key_required')) return 'Record Payment needs an Idempotency Key.';
 	if (text.includes('connection_unavailable')) return 'The accounting connection needs reconnecting in Hadir Chat.';
