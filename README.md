@@ -60,7 +60,8 @@ ERPNext only, for now.
 **Hadir Chat Accounting Trigger** polls one connection's event feed and starts a workflow on: Invoice Created, Invoice
 Partly Paid, Invoice Paid, Invoice Overdue, Invoice Cancelled, Payment Recorded, Payment Updated, Payment Cancelled,
 Credit Note Created. It remembers the last event it saw: none is repeated, and older events are not replayed when you
-activate it. The invoice, payment or credit note is in `data.data`.
+activate it. The invoice, payment or credit note is in `data.data`; an e-invoice accepted / rejected event (Odoo and ERPNext with
+e-invoicing on) carries `data.data.einvoice`, whose `reason` can be null.
 
 ## Example workflows
 

@@ -42,4 +42,5 @@ test('the trigger reads the feed to its end and resumes after the last event, ne
   assert.deepEqual(again.events, []);
   assert.equal(again.after, 3);
   assert.ok(ACCOUNTING_EVENTS.some((e) => e.value === 'credit_note.created'));
+  assert.ok(['einvoice.accepted', 'einvoice.rejected'].every((n) => ACCOUNTING_EVENTS.some((e) => e.value === n)));
 });
