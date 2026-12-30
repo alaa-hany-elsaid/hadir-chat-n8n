@@ -28,7 +28,7 @@
     "lint:fix": "n8n-node lint --fix",
     "release": "n8n-node release",
     "prepublishOnly": "n8n-node prerelease",
-    "test": "npm run build && node --test test/sign.test.mjs"
+    "test": "npm run build && node --test test/sign.test.mjs test/accounting.test.mjs"
   },
   "files": [
     "dist"
@@ -37,11 +37,14 @@
     "n8nNodesApiVersion": 1,
     "strict": true,
     "credentials": [
-      "dist/credentials/HadirChatApi.credentials.js"
+      "dist/credentials/HadirChatApi.credentials.js",
+      "dist/credentials/HadirChatAccountingApi.credentials.js"
     ],
     "nodes": [
       "dist/nodes/HadirChat/HadirChat.node.js",
-      "dist/nodes/HadirChatTrigger/HadirChatTrigger.node.js"
+      "dist/nodes/HadirChatTrigger/HadirChatTrigger.node.js",
+      "dist/nodes/HadirChatAccounting/HadirChatAccounting.node.js",
+      "dist/nodes/HadirChatAccountingTrigger/HadirChatAccountingTrigger.node.js"
     ]
   },
   "devDependencies": {

@@ -38,6 +38,30 @@ deactivating removes the subscription. Every delivery's signature is checked bef
 
 Errors from Hadir Chat are shown on the node; with **Continue On Fail** the item carries the error instead.
 
+### Accounting
+
+With a **Hadir Chat Accounting API** credential (an **accounting** key, read or write, and its signing secret, from
+**Settings → API keys**), two more nodes read the accounting systems connected to Hadir Chat (Odoo, ERPNext, Daftra,
+Qoyod, Zoho Books):
+
+**Hadir Chat Accounting** node:
+
+| Resource | Operations |
+|---|---|
+| Connection | List (each connection's system, status and what it offers) |
+| Customer | Find (exact phone, email or the system's own ID), Get Balance (per currency, overdue included) |
+| Invoice | Get (with its lines), List for Customer (status, since, page) |
+| Payment | List for Customer, Record (on an invoice, in minor units; **Odoo and ERPNext only, for now**) |
+
+**Record** needs a write key and your own **Idempotency Key** (for example the bank reference): retrying with the same
+key never books a payment twice. On Daftra, Qoyod and Zoho Books it stops with a plain error: writes work for Odoo and
+ERPNext only, for now.
+
+**Hadir Chat Accounting Trigger** polls one connection's event feed and starts a workflow on: Invoice Created, Invoice
+Partly Paid, Invoice Paid, Invoice Overdue, Invoice Cancelled, Payment Recorded, Payment Updated, Payment Cancelled,
+Credit Note Created. It remembers the last event it saw: none is repeated, and older events are not replayed when you
+activate it. The invoice, payment or credit note is in `data.data`.
+
 ## Example workflows
 
 - **New WhatsApp message → Google Sheets row → reply:** Hadir Chat Trigger (New Message) → Google Sheets (Append Row)

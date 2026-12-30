@@ -46,7 +46,7 @@ jobs:
         run: npx --no-install n8n-node build
 
       - name: Test
-        run: node --test test/sign.test.mjs
+        run: node --test test/sign.test.mjs test/accounting.test.mjs
 
       - name: The tag matches package.json
         run: test "$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
