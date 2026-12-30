@@ -54,7 +54,8 @@ Qoyod, Zoho Books):
 | Payment | List for Customer, Record (on an invoice, in minor units; **Odoo and ERPNext only, for now**) |
 
 **Record** needs a write key and your own **Idempotency Key** (for example the bank reference): retrying with the same
-key never books a payment twice. On Daftra, Qoyod and Zoho Books it stops with a plain error: writes work for Odoo and
+key never books a payment twice; a retry answers what the first call answered. A payment closes the invoice: the amount is the invoice's open amount (partial payments are not offered yet; any other amount stops with the open amount named).
+On Daftra, Qoyod and Zoho Books it stops with a plain error: writes work for Odoo and
 ERPNext only, for now.
 
 **Hadir Chat Accounting Trigger** polls one connection's event feed and starts a workflow on: Invoice Created, Invoice
