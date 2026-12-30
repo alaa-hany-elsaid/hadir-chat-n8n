@@ -5,6 +5,9 @@ import { HADIR_BASE } from '../HadirChat/sign';
 /** The accounting events a connection's feed carries (GET /accounting/connections/{id}/events). */
 export const ACCOUNTING_EVENTS = [
 	{ name: 'Credit Note Created', value: 'credit_note.created' },
+	// Odoo and ERPNext with e-invoicing on; reason is null when the system gives none. Each new state is a new event id.
+	{ name: 'E-Invoice Accepted', value: 'einvoice.accepted' },
+	{ name: 'E-Invoice Rejected', value: 'einvoice.rejected' },
 	{ name: 'Invoice Cancelled', value: 'invoice.cancelled' },
 	{ name: 'Invoice Created', value: 'invoice.created' },
 	{ name: 'Invoice Overdue', value: 'invoice.overdue' },
