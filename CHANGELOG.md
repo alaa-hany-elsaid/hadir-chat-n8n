@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Hadir Chat Accounting node (accounting key): list connections, find customers, balance, invoices, payments, and
+  record a payment on an invoice (writes work for Odoo and ERPNext only, for now; a plain error for the others).
+- Hadir Chat Accounting Trigger: polls a connection's accounting events (invoice created / partly paid / paid /
+  overdue / cancelled, payment recorded / updated / cancelled, credit note created), never repeating one.
+- New credential: Hadir Chat Accounting API.
+
 ## 0.1.0
 
 - Hadir Chat node: send a message or an approved WhatsApp template (with fallback), create or update a contact,
