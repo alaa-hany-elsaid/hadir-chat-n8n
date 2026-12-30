@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAccountingRequest, plainAccountingError } from '../dist/nodes/HadirChatAccounting/HadirChatAccounting.node.js';
-import { collect, ACCOUNTING_EVENTS } from '../dist/nodes/HadirChatAccountingTrigger/HadirChatAccountingTrigger.node.js';
+import { collect, cursorOf, ACCOUNTING_EVENTS } from '../dist/nodes/HadirChatAccountingTrigger/HadirChatAccountingTrigger.node.js';
 
 const params = (o) => (name, fallback) => (name in o ? o[name] : fallback);
 
@@ -10,8 +10,9 @@ test('reads go to /accounting with the system\'s own ids encoded', () => {
   assert.deepEqual(buildAccountingRequest('findAccountingCustomers', params({ connectionId: 7, findBy: 'phone', findValue: '+966500000009' })),
     ['GET', '/accounting/connections/7/customers?phone=%2B966500000009', undefined]);
   assert.equal(buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: 'ACC-SINV-2026-00013' }))[1], '/accounting/connections/7/invoices/ACC-SINV-2026-00013');
+  assert.equal(buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: 'SINV/2026/0001' }))[1], '/accounting/connections/7/invoices/SINV%2F2026%2F0001');
   // The engine's invalid_id rule, before any call: no / \\ ? # %, no control characters, at most 140.
-  for (const bad of ['INV/2026/00013', 'a?b', '50%', 'a#b', 'a\\b', 'a\nb', 'x'.repeat(141), '']) {
+  for (const bad of ['/INV/1', 'INV/', 'a//b', 'a/../b', 'a?b', '50%', 'a#b', 'a\\b', 'a\nb', 'x'.repeat(141), '']) {
     assert.throws(() => buildAccountingRequest('getInvoice', params({ connectionId: 7, invoiceId: bad })), /not one this accounting system uses/);
   }
   assert.equal(buildAccountingRequest('listInvoices', params({ connectionId: 7, customerId: '66', filters: { status: 'overdue', page: 2 } }))[1],
@@ -55,7 +56,12 @@ test('refusals name their reason; a reused key with another payment says so', ()
   assert.match(plainAccountingError({ message: 'invalid_id' }), /digits; ERPNext uses the document name/);
 });
 
-test('a payment that does not close the invoice names the open amount', () => {
-  const m = plainAccountingError({ description: '{"error":{"code":"payment_refused","details":{"reason":"must_close_invoice","amount_due":{"minor":7112,"currency":"USD","amount":"71.12"}}}}' });
-  assert.match(m, /pay the open amount 71\.12 USD/);
+test('more than the open amount names it', () => {
+  const m = plainAccountingError({ description: '{"error":{"code":"payment_refused","details":{"reason":"amount_exceeds_due","amount_due":{"minor":7222,"currency":"USD","amount":"72.22"}}}}' });
+  assert.match(m, /more than the invoice's open amount \(72\.22 USD\)/);
+});
+
+test('without a cursor the trigger reads the newest events; the cursor is the last id', () => {
+  assert.equal(cursorOf([{ id: 'evt_3' }, { id: 'evt_9' }]), 9);
+  assert.equal(cursorOf([]), undefined);
 });

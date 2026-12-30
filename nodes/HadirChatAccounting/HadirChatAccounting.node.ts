@@ -76,7 +76,7 @@ export class HadirChatAccounting implements INodeType {
 				],
 			},
 			{ displayName: 'Recording a payment works for Odoo and ERPNext only, for now. Daftra, Qoyod and Zoho Books are read-only.', name: 'writeNotice', type: 'notice', default: '', displayOptions: ON('recordPayment') },
-			{ displayName: 'Amount (Minor Units)', name: 'amountMinor', type: 'number', default: 0, required: true, description: 'In the currency\'s smallest unit (halalas, fils, cents): the invoice\'s open amount, as a payment closes the invoice (partial payments are not offered yet)', displayOptions: ON('recordPayment') },
+			{ displayName: 'Amount (Minor Units)', name: 'amountMinor', type: 'number', default: 0, required: true, description: 'In the currency\'s smallest unit (halalas, fils, cents): from 1 up to the invoice\'s open amount. A part payment leaves the rest open.', displayOptions: ON('recordPayment') },
 			{ displayName: 'Currency', name: 'currency', type: 'string', default: '', required: true, placeholder: 'SAR', description: 'The invoice\'s currency', displayOptions: ON('recordPayment') },
 			{ displayName: 'Idempotency Key', name: 'idempotencyKey', type: 'string', default: '', required: true, description: 'Your own ID for this payment (for example the bank reference). Use the same one on a retry: a payment is never booked twice.', displayOptions: ON('recordPayment') },
 			{
@@ -125,7 +125,9 @@ const enc = (v: unknown): string => encodeURIComponent(String(v ?? ''));
  */
 export function validAccountingId(v: unknown): boolean {
 	const s = String(v ?? '').trim();
-	return s.length > 0 && s.length <= 140 && !/[/\\?#%]/.test(s) && ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+	if (s.length === 0 || s.length > 140 || /[\\?#%]/.test(s) || [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return false;
+	// A "/" only between parts (an ERPNext naming series, SINV/2026/0001): never at an end, no part empty, "." or "..".
+	return s.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 }
 const id = (field: string, v: unknown): string => {
 	if (!validAccountingId(v)) throw new UserError(`${field}: that ID is not one this accounting system uses. Odoo, Zoho Books, Qoyod and Daftra IDs are digits; ERPNext uses the document name.`);
@@ -177,10 +179,10 @@ export function plainAccountingError(error: unknown): string | undefined {
 	const text = `${JSON.stringify(e?.cause ?? '')} ${String(e?.description ?? '')} ${String(e?.message ?? '')}`;
 	if (text.includes('write_not_supported')) return 'Recording a payment works for Odoo and ERPNext only, for now. Daftra, Qoyod and Zoho Books are read-only.';
 	const reason = /"reason"\s*:\s*"([a-z_]{1,40})"/.exec(text)?.[1];
-	if (text.includes('must_close_invoice')) {
+	if (text.includes('amount_exceeds_due')) {
 		const due = /"amount_due"\s*:\s*\{[^}]*"amount"\s*:\s*"([0-9.]+)"[^}]*\}/.exec(text)?.[1];
 		const cur = /"amount_due"\s*:\s*\{[^}]*"currency"\s*:\s*"([A-Z]{3})"/.exec(text)?.[1];
-		return `A payment must close the invoice: pay the open amount${due ? ` ${due}${cur ? ` ${cur}` : ''}` : ''}. Partial payments are not offered yet; nothing was written.`;
+		return `The amount is more than the invoice's open amount${due ? ` (${due}${cur ? ` ${cur}` : ''})` : ''}: record at most that. Nothing was written.`;
 	}
 	if (text.includes('payment_refused')) return `The accounting system refused the payment; nothing was written.${reason ? ` Reason: ${reason}.` : ''}`;
 	if (text.includes('idempotency_mismatch')) return 'This Idempotency Key was already used for a different payment. Use a new key for a new payment, and the same key only to retry the same one.';

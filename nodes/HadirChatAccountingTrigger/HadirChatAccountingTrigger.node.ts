@@ -53,22 +53,41 @@ export class HadirChatAccountingTrigger implements INodeType {
 		const wanted = new Set(this.getNodeParameter('events', []) as string[]);
 		const state = this.getWorkflowStaticData('node') as { after?: string | number | null };
 		const manual = this.getMode() === 'manual';
-		const read = async (after: string | number | null | undefined): Promise<Feed> => {
-			const q = new URLSearchParams({ limit: String(PAGE) });
-			if (after !== undefined && after !== null && after !== '') q.set('after', String(after));
+		const get = async (query: URLSearchParams): Promise<Feed> => {
 			const raw = await this.helpers.httpRequestWithAuthentication.call(this, 'hadirChatAccountingApi', {
-				method: 'GET', baseURL: HADIR_BASE, url: `/accounting/connections/${connectionId}/events?${q.toString()}`,
+				method: 'GET', baseURL: HADIR_BASE, url: `/accounting/connections/${connectionId}/events?${query.toString()}`,
 			});
 			return (typeof raw === 'string' && raw !== '' ? JSON.parse(raw) : raw ?? {}) as Feed;
 		};
-		const { events, after } = await collect(read, manual ? undefined : state.after);
+		const read = async (after: string | number | null | undefined): Promise<Feed> => {
+			const q = new URLSearchParams({ limit: String(PAGE) });
+			if (after !== undefined && after !== null && after !== '') q.set('after', String(after));
+			return get(q);
+		};
+		// Without a cursor (a manual run, or the first poll after activating) the newest events are read in one call
+		// (`latest`), so a long feed never leaves the cursor in its middle; later polls page on from the cursor.
+		if (manual || state.after === undefined) {
+			const newest = (await get(new URLSearchParams({ latest: String(manual ? PAGE : 1) }))).events ?? [];
+			if (manual) {
+				const hit = newest.filter((e) => wanted.has(String(e.event)));
+				return hit.length ? [[{ json: hit[hit.length - 1] }]] : null;
+			}
+			state.after = cursorOf(newest) ?? null;
+			return null;
+		}
+		const { events, after } = await collect(read, state.after);
 		const matching = events.filter((e) => wanted.has(String(e.event)));
-		if (manual) return matching.length ? [[{ json: matching[matching.length - 1] }]] : null;
-		const first = state.after === undefined;
 		if (after !== undefined) state.after = after;
-		if (first || !matching.length) return null;
+		if (!matching.length) return null;
 		return [matching.map((json) => ({ json }))];
 	}
+}
+
+/** The cursor after these events: the last one's number (ids are evt_<n>). Exported for the tests. */
+export function cursorOf(events: IDataObject[]): string | number | undefined {
+	const last = String(events[events.length - 1]?.id ?? '').replace(/^evt_/, '');
+	if (!last) return undefined;
+	return /^\d+$/.test(last) ? Number(last) : last;
 }
 
 /** Reads the feed from `after` to its end (at most MAX_PAGES pages). Exported for the tests. */
