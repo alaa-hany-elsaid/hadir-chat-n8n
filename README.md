@@ -54,14 +54,14 @@ Qoyod, Zoho Books):
 | Payment | List for Customer, Record (on an invoice, in minor units; **Odoo and ERPNext only, for now**) |
 
 **Record** needs a write key and your own **Idempotency Key** (for example the bank reference): retrying with the same
-key never books a payment twice; a retry answers what the first call answered. A payment closes the invoice: the amount is the invoice's open amount (partial payments are not offered yet; any other amount stops with the open amount named).
+key never books a payment twice; a retry answers what the first call answered. The amount is from 1 up to the invoice's open amount: a part payment leaves the rest open, and more than the open amount stops with that amount named.
 On Daftra, Qoyod and Zoho Books it stops with a plain error: writes work for Odoo and
 ERPNext only, for now.
 
 **Hadir Chat Accounting Trigger** polls one connection's event feed and starts a workflow on: Invoice Created, Invoice
 Partly Paid, Invoice Paid, Invoice Overdue, Invoice Cancelled, Payment Recorded, Payment Updated, Payment Cancelled,
 Credit Note Created. It remembers the last event it saw: none is repeated, and older events are not replayed when you
-activate it. The invoice, payment or credit note is in `data.data`; an e-invoice accepted / rejected event (Odoo and ERPNext with
+activate it (the first poll and a manual run read the newest events in one call, whatever the feed's length). The invoice, payment or credit note is in `data.data`; an e-invoice accepted / rejected event (Odoo and ERPNext with
 e-invoicing on) carries `data.data.einvoice`, whose `reason` can be null.
 
 ## Example workflows
