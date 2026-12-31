@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-hadir-chat",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hadir Chat nodes for n8n: send WhatsApp messages and templates, manage contacts, labels and assignment, and start workflows from Hadir Chat events.",
   "license": "MIT",
   "homepage": "https://hadir.chat",
