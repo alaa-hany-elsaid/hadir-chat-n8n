@@ -122,40 +122,49 @@ const list = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.t
 
 /** method, path (relative to the base URL) and body for one operation. Exported for the tests. */
 export function buildRequest(operation: string, p: Param): [IHttpRequestMethods, string, IDataObject | undefined] {
+	// A missing value (an AI agent that leaves a field out: $fromAI gives undefined) is empty, never the text
+	// "undefined" or "null" sent to a customer (0.2.1); a number that is not one is 0, so clean() drops it.
+	const str = (name: string, fallback = ''): string => {
+		const v = p(name, fallback);
+		return v === undefined || v === null ? fallback : String(v);
+	};
+	const num = (name: string): number => {
+		const v = Number(p(name, 0));
+		return Number.isFinite(v) ? v : 0;
+	};
 	switch (operation) {
 		case 'sendMessage': {
-			const templateName = String(p('templateName', ''));
+			const templateName = str('templateName');
 			const params = p('templateParams', '{}');
-			const body = clean({
-				conversation_id: Number(p('conversationId', 0)), inbox_id: Number(p('inboxId', 0)), to: String(p('to', '')),
-				text: templateName ? '' : String(p('text', '')),
-			});
+			const text = templateName ? '' : str('text');
+			if (!templateName && !text.trim()) throw new UserError('Text or a template is required');
+			const body = clean({ conversation_id: num('conversationId'), inbox_id: num('inboxId'), to: str('to'), text });
 			if (templateName) {
-				body.template = { name: templateName, language: String(p('templateLanguage', 'ar')), processed_params: typeof params === 'string' ? JSON.parse(params || '{}') : params } as IDataObject;
+				body.template = { name: templateName, language: str('templateLanguage', 'ar'), processed_params: typeof params === 'string' ? JSON.parse(params || '{}') : params } as IDataObject;
 			}
 			if (p('fallback', false) === true) body.fallback = true;
 			return ['POST', '/messaging/messages', body];
 		}
 		case 'upsertContact':
-			return ['POST', '/messaging/contacts', clean({ name: String(p('name', '')), phone: String(p('phone', '')), email: String(p('email', '')), identifier: String(p('identifier', '')) })];
+			return ['POST', '/messaging/contacts', clean({ name: str('name'), phone: str('phone'), email: str('email'), identifier: str('identifier') })];
 		case 'findContacts': {
 			// Exact match only (API 1.3.0); the query is part of the signed path.
 			const q = new URLSearchParams();
-			if (p('phone', '')) q.set('phone', String(p('phone', '')));
-			if (p('email', '')) q.set('email', String(p('email', '')));
+			if (str('phone')) q.set('phone', str('phone'));
+			if (str('email')) q.set('email', str('email'));
 			return ['GET', `/messaging/contacts?${q.toString()}`, undefined];
 		}
 		case 'labels':
-			return ['POST', `/messaging/conversations/${Number(p('conversationId', 0))}/labels`, { add: list(p('addLabels', '')), remove: list(p('removeLabels', '')) }];
+			return ['POST', `/messaging/conversations/${num('conversationId')}/labels`, { add: list(p('addLabels', '')), remove: list(p('removeLabels', '')) }];
 		case 'assign': {
-			const assignee = Number(p('assigneeId', 0));
-			const team = Number(p('teamId', 0));
-			return ['POST', `/messaging/conversations/${Number(p('conversationId', 0))}/assignment`, { assignee_id: assignee || null, team_id: team || null }];
+			const assignee = num('assigneeId');
+			const team = num('teamId');
+			return ['POST', `/messaging/conversations/${num('conversationId')}/assignment`, { assignee_id: assignee || null, team_id: team || null }];
 		}
 		case 'createDeal':
-			return ['POST', '/messaging/deals', clean({ title: String(p('title', '')), contact_id: Number(p('contactId', 0)), value_minor: Number(p('valueMinor', 0)), currency: String(p('currency', '')) })];
+			return ['POST', '/messaging/deals', clean({ title: str('title'), contact_id: num('contactId'), value_minor: num('valueMinor'), currency: str('currency') })];
 		case 'createTask':
-			return ['POST', '/messaging/tasks', clean({ title: String(p('title', '')), contact_id: Number(p('contactId', 0)), due_at: String(p('dueAt', '')), note: String(p('note', '')) })];
+			return ['POST', '/messaging/tasks', clean({ title: str('title'), contact_id: num('contactId'), due_at: str('dueAt'), note: str('note') })];
 		default:
 			throw new UserError(`Unknown operation ${operation}`);
 	}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2027-01-01)
+
+- Hadir Chat node: a field left empty, for example by an AI agent that leaves it out, is no longer sent as the text
+  "undefined" (or "null"). Send Message without text or a template now fails with "Text or a template is required",
+  so the agent sees it and retries. A number that is not one is dropped.
+
 ## 0.2.0 (2026-12-31)
 
 - Hadir Chat Accounting node (accounting key): list connections, find customers, balance, invoices, payments, and
