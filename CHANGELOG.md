@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-31)
 
 - Hadir Chat Accounting node (accounting key): list connections, find customers, balance, invoices, payments, and
   record a payment on an invoice (writes work for Odoo and ERPNext only, for now; a plain error for the others).
