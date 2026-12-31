@@ -35,7 +35,7 @@ export class HadirChatApi implements ICredentialType {
 			...((requestOptions.headers ?? {}) as Record<string, string>),
 			Authorization: `Bearer ${credentials.apiKey}`,
 			'Content-Type': 'application/json',
-			'User-Agent': 'n8n-nodes-hadir-chat/0.2.0',
+			'User-Agent': 'n8n-nodes-hadir-chat/0.2.1',
 		};
 		// An automation key (API 1.3.0) is bearer-only; every other key signs.
 		if (credentials.signingSecret) {
