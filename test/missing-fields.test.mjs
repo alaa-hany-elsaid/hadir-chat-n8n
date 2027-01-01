@@ -36,3 +36,16 @@ test('find contacts and conversation paths never carry "undefined" or NaN', () =
   const [, labelsPath] = buildRequest('labels', agent({ conversationId: 'not a number' }));
   assert.equal(labelsPath, '/messaging/conversations/0/labels');
 });
+
+// API 1.5.0 template media (held until 1.5.0 is live).
+test('template variables and the media link go to processed_params', () => {
+  const [, , body] = buildRequest('sendMessage', agent({ conversationId: 121, templateName: 'invoice_ready', templateParams: '{}',
+    templateVariables: { variable: [{ number: '1', value: 'Sara' }, { number: '2', value: 1001 }, { number: '3', value: '' }] },
+    templateMediaUrl: 'https://example.com/invoice-1001.pdf', templateMediaName: 'invoice-1001.pdf' }));
+  assert.deepEqual(body.template.processed_params, { body: { 1: 'Sara', 2: '1001' }, header: { media_url: 'https://example.com/invoice-1001.pdf', media_name: 'invoice-1001.pdf' } });
+  assert.equal(body.text, undefined);
+});
+
+test('a media link that is not https is refused before anything is sent', () => {
+  assert.throws(() => buildRequest('sendMessage', agent({ templateName: 't', templateParams: '{}', templateMediaUrl: 'http://example.com/a.pdf' })), /https/);
+});

@@ -68,6 +68,20 @@ export class HadirChat implements INodeType {
 			{ displayName: 'Template Name', name: 'templateName', type: 'string', default: '', displayOptions: { show: { operation: ['sendMessage'] } } },
 			{ displayName: 'Template Language', name: 'templateLanguage', type: 'string', default: 'ar', displayOptions: { show: { operation: ['sendMessage'] } } },
 			{ displayName: 'Template Parameters (JSON)', name: 'templateParams', type: 'json', default: '{}', displayOptions: { show: { operation: ['sendMessage'] } } },
+			{
+				displayName: 'Template Variables', name: 'templateVariables', type: 'fixedCollection', typeOptions: { multipleValues: true }, default: {},
+				description: "The template's numbered placeholders: 1 → Sara, 2 → 1001",
+				displayOptions: { show: { operation: ['sendMessage'] } },
+				options: [{ name: 'variable', displayName: 'Variable', values: [
+					{ displayName: 'Number', name: 'number', type: 'string', default: '1' },
+					{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+				] }],
+			},
+			{ displayName: 'Template Media Link', name: 'templateMediaUrl', type: 'string', default: '', placeholder: 'https://example.com/invoice-1001.pdf',
+				description: 'For a template with an image, video or document header: a public https link to the file. A media template needs it.',
+				displayOptions: { show: { operation: ['sendMessage'] } } },
+			{ displayName: 'Template File Name', name: 'templateMediaName', type: 'string', default: '', placeholder: 'invoice-1001.pdf',
+				description: 'Documents only: the file name the customer sees', displayOptions: { show: { operation: ['sendMessage'] } } },
 			{ displayName: 'Fallback to Another Channel', name: 'fallback', type: 'boolean', default: false, displayOptions: { show: { operation: ['sendMessage'] } }, description: 'Whether a failed WhatsApp message goes once on the next channel the merchant chose (when the workspace\'s message fallback is on)' },
 			// Contact
 			{ displayName: 'Name', name: 'name', type: 'string', default: '', displayOptions: { show: { operation: ['upsertContact'] } } },
@@ -140,7 +154,22 @@ export function buildRequest(operation: string, p: Param): [IHttpRequestMethods,
 			if (!templateName && !text.trim()) throw new UserError('Text or a template is required');
 			const body = clean({ conversation_id: num('conversationId'), inbox_id: num('inboxId'), to: str('to'), text });
 			if (templateName) {
-				body.template = { name: templateName, language: str('templateLanguage', 'ar'), processed_params: typeof params === 'string' ? JSON.parse(params || '{}') : params } as IDataObject;
+				const processed = (typeof params === 'string' ? JSON.parse(params || '{}') : params ?? {}) as IDataObject;
+				// API 1.5.0: numbered variables (strings) and the header media link; media_type comes from the template.
+				const rows = ((p('templateVariables', {}) as IDataObject)?.variable ?? []) as Array<{ number?: unknown; value?: unknown }>;
+				const vars: IDataObject = { ...((processed.body as IDataObject) ?? {}) };
+				for (const row of rows) {
+					const n = String(row?.number ?? '').trim();
+					const v = row?.value === undefined || row?.value === null ? '' : String(row.value);
+					if (n && v !== '') vars[n] = v;
+				}
+				if (Object.keys(vars).length) processed.body = vars;
+				const mediaUrl = str('templateMediaUrl').trim();
+				if (mediaUrl) {
+					if (!/^https:\/\/\S+$/i.test(mediaUrl)) throw new UserError('The template media link must be a public https link');
+					processed.header = clean({ media_url: mediaUrl, media_name: str('templateMediaName').trim() });
+				}
+				body.template = { name: templateName, language: str('templateLanguage', 'ar'), processed_params: processed } as IDataObject;
 			}
 			if (p('fallback', false) === true) body.fallback = true;
 			return ['POST', '/messaging/messages', body];
