@@ -118,9 +118,13 @@ export class HadirChat implements INodeType {
 				});
 				out.push({ json: typeof raw === 'string' && raw !== '' ? JSON.parse(raw) : (raw as IDataObject ?? {}), pairedItem: { item: i } });
 			} catch (error) {
+				const refusal = explainRefusal(error);
 				if (this.continueOnFail()) {
-					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+					out.push({ json: refusal ? { error: refusal.message, code: refusal.code, ...(refusal.retryAfterSeconds ? { retry_after_seconds: refusal.retryAfterSeconds } : {}) } : { error: (error as Error).message }, pairedItem: { item: i } });
 					continue;
+				}
+				if (refusal) {
+					throw new NodeOperationError(this.getNode(), refusal.message, { itemIndex: i, description: refusal.description });
 				}
 				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
 			}
@@ -131,6 +135,43 @@ export class HadirChat implements INodeType {
 }
 
 type Param = (name: string, fallback?: unknown) => unknown;
+
+export interface Refusal { code: string; message: string; description: string; retryAfterSeconds?: number }
+
+/**
+ * API 1.5.0 sending safety (marketing templates), in plain words. 429 marketing_held: WhatsApp held back a
+ * marketing message to this person in the last 24 hours; wait the Retry-After (n8n's «Retry On Fail» or a Wait
+ * node). 422 opted_out: the customer is on the workspace's marketing opt-out list; retrying cannot help.
+ * Other errors are left as n8n shows them. Exported for the tests.
+ */
+export function explainRefusal(error: unknown): Refusal | undefined {
+	const e = (error ?? {}) as { httpCode?: string | number; response?: { status?: number; data?: unknown; headers?: Record<string, unknown> }; cause?: { response?: { status?: number; data?: unknown; headers?: Record<string, unknown> } } };
+	const response = e.response ?? e.cause?.response;
+	const status = Number(response?.status ?? e.httpCode);
+	let body = response?.data as { error?: { code?: string } | string; error_code?: string; details?: { retry_after_seconds?: number } } | string | undefined;
+	if (typeof body === 'string') {
+		try { body = JSON.parse(body); } catch { body = undefined; }
+	}
+	const b = (body ?? {}) as { error?: { code?: string } | string; error_code?: string; details?: { retry_after_seconds?: number } };
+	const code = b.error_code ?? (typeof b.error === 'string' ? b.error : b.error?.code);
+	if (status === 429 && code === 'marketing_held') {
+		const header = Number(response?.headers?.['retry-after']);
+		const wait = [header, Number(b.details?.retry_after_seconds)].find((n) => Number.isFinite(n) && n > 0);
+		return {
+			code, retryAfterSeconds: wait,
+			message: 'WhatsApp held back a marketing message to this customer in the last 24 hours',
+			description: `Try again${wait ? ` in ${wait} seconds` : ' later'}: turn on «Retry On Fail» or add a Wait node. Utility and authentication templates are not affected.`,
+		};
+	}
+	if (status === 422 && code === 'opted_out') {
+		return {
+			code,
+			message: 'This customer opted out of marketing messages',
+			description: 'The marketing template was not sent, and retrying will not help. Use a utility template or a text reply instead.',
+		};
+	}
+	return undefined;
+}
 const clean = (o: IDataObject): IDataObject => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== 0 && v !== undefined && v !== null));
 const list = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
