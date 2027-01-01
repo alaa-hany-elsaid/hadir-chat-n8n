@@ -56,7 +56,7 @@ test('marketing_held names the wait, from the header or the details', () => {
 	assert.equal(r.code, 'marketing_held');
 	assert.equal(r.retryAfterSeconds, 3600);
 	assert.match(r.description, /in 3600 seconds/);
-	const d = explainRefusal({ cause: { response: { status: 429, data: JSON.stringify({ error: { code: 'marketing_held' }, details: { retry_after_seconds: 90 } }) } } });
+	const d = explainRefusal({ cause: { response: { status: 429, data: JSON.stringify({ error: { code: 'marketing_held', details: { retry_after_seconds: 90 } } }) } } });
 	assert.equal(d.retryAfterSeconds, 90);
 });
 

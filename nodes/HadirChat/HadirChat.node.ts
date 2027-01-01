@@ -148,15 +148,16 @@ export function explainRefusal(error: unknown): Refusal | undefined {
 	const e = (error ?? {}) as { httpCode?: string | number; response?: { status?: number; data?: unknown; headers?: Record<string, unknown> }; cause?: { response?: { status?: number; data?: unknown; headers?: Record<string, unknown> } } };
 	const response = e.response ?? e.cause?.response;
 	const status = Number(response?.status ?? e.httpCode);
-	let body = response?.data as { error?: { code?: string } | string; error_code?: string; details?: { retry_after_seconds?: number } } | string | undefined;
+	let body = response?.data as { error?: { code?: string; details?: { retry_after_seconds?: number } } | string; error_code?: string; details?: { retry_after_seconds?: number } } | string | undefined;
 	if (typeof body === 'string') {
 		try { body = JSON.parse(body); } catch { body = undefined; }
 	}
-	const b = (body ?? {}) as { error?: { code?: string } | string; error_code?: string; details?: { retry_after_seconds?: number } };
+	const b = (body ?? {}) as { error?: { code?: string; details?: { retry_after_seconds?: number } } | string; error_code?: string; details?: { retry_after_seconds?: number } };
+	const details = (typeof b.error === 'object' ? b.error?.details : undefined) ?? b.details;
 	const code = b.error_code ?? (typeof b.error === 'string' ? b.error : b.error?.code);
 	if (status === 429 && code === 'marketing_held') {
 		const header = Number(response?.headers?.['retry-after']);
-		const wait = [header, Number(b.details?.retry_after_seconds)].find((n) => Number.isFinite(n) && n > 0);
+		const wait = [header, Number(details?.retry_after_seconds)].find((n) => Number.isFinite(n) && n > 0);
 		return {
 			code, retryAfterSeconds: wait,
 			message: 'WhatsApp held back a marketing message to this customer in the last 24 hours',
