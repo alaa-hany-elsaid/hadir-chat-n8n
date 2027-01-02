@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2027-01-02)
+
+For Hadir's API 1.5.0.
+- Send Message: **Template Variables** (number → value), and for an image, video or document template a **Template Media Link** (public https) and **Template File Name**.
+- Plain refusals: `429 marketing_held` (WhatsApp held back a marketing message to this person in the last 24 hours; wait and retry) and `422 opted_out` (the customer is on the marketing opt-out list; retrying does not help).
+
 ## 0.2.1 (2027-01-01)
 
 - Hadir Chat node: a field left empty, for example by an AI agent that leaves it out, is no longer sent as the text
